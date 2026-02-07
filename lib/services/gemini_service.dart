@@ -1,0 +1,71 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import '../models/chat_message.dart';
+
+class GeminiService {
+  static const String apiKey = 'AIzaSyCXcOEo7JiaDPrQDcQX2or3V1LHq1G-SFs'; // Replace with your actual API key
+  static const String apiUrl =
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+
+  static List<Map<String, dynamic>> _formatMessages(List<ChatMessage> messages) {
+    return messages.map((msg) {
+      return {
+        'role': msg.role,
+        'parts': [{'text': msg.text}],
+      };
+    }).toList();
+  }
+
+  static Future<String> sendMultiTurnMessage(
+    List<ChatMessage> conversationHistory, {
+    String? persona,
+  }) async {
+    if (conversationHistory.isEmpty) {
+      return 'Error: Conversation history cannot be empty.';
+    }
+
+    final List<ChatMessage> fullHistory = [
+      if (persona != null && persona.isNotEmpty)
+        ChatMessage(
+          role: 'user',
+          text:
+              'SYSTEM_INSTRUCTION: You are a helpful AI assistant. Your persona is: $persona. Please follow this persona in all responses. You must reply in the same language as the last user input. For example, if the user writes in Tagalog, you must reply in Tagalog.',
+          timestamp: DateTime.now(),
+        ),
+      ...conversationHistory,
+    ];
+
+    final body = {
+      'contents': _formatMessages(fullHistory),
+      'generationConfig': {
+        'temperature': 0.7,
+        'topK': 1,
+        'topP': 1,
+        'maxOutputTokens': 1024,
+      }
+    };
+
+    try {
+      final response = await http.post(
+        Uri.parse('$apiUrl?key=$apiKey'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode(body),
+      );
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (data['candidates'] != null && data['candidates'].isNotEmpty) {
+          return data['candidates'][0]['content']['parts'][0]['text'];
+        } else {
+          return 'AI returned an empty response.';
+        }
+      } else {
+        final errorData = jsonDecode(response.body);
+        // ✅ Provide a more helpful error message
+        return 'Error from AI Service: ${errorData['error']?['message'] ?? 'Unknown API error'}';
+      }
+    } catch (e) {
+      return 'Network Error: Could not connect to Gemini service.';
+    }
+  }
+}
